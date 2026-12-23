@@ -1,0 +1,32 @@
+what is chunking
+**Chunking** is the process of breaking a larger body of text (or any knowledge base) into smaller, manageable pieces called *chunks*.  
+Each chunk becomes an individual element in an array, so the whole document can be handled piece‑by‑piece.
+
+In the context of Retrieval‑Augmented Generation (RAG) and similar workflows, chunking is the step where you decide **how** to split the source material:
+
+* **Fixed‑size chunking** – split the text into pieces of a predetermined length.  
+* **Paragraph chunking** – use paragraph boundaries as natural split points.  
+* **Recursive chunking** – apply multiple separators (e.g., end‑of‑line, then other delimiters) recursively to get more balanced pieces.  
+
+The goal of chunking is simply to create those separate parts so that each can be stored, indexed, or retrieved independently. It isn’t about finding a “best” data structure; it’s about choosing a splitting strategy that fits the task at hand.
+how do we know if chunking worked?
+Chunking isn’t something you can declare “finished” just by looking at the pieces you produced.  
+The way you know whether a chunking scheme is working is by **evaluating the downstream RAG system** that uses those chunks.
+
+**From the material you were given:**
+
+* “How well does this RAG perform? How will we find that out? **This is called Eval.** … RAG eval means what is the **accuracy of your RAG**.”  
+* “The **better you do chunking, the more your RAG accuracy will increase**. If you don’t do chunking properly, your RAG won’t work well.”
+
+So the practical steps are:
+
+1. **Pick an evaluation metric** – e.g., exact‑match accuracy, F1, BLEU, ROUGE, or a retrieval‑relevance score such as MRR or Recall@k.  
+2. **Run a benchmark** – give the RAG system a set of questions (or prompts) for which you have ground‑truth answers.  
+3. **Measure the results** – compare the system’s answers to the ground truth using the metric(s) you chose.  
+4. **Compare against baselines** – try a different chunking strategy (fixed‑size, paragraph, recursive, semantic, etc.) and see which gives the higher score.  
+
+If the scores are **higher** after you change the chunking method, you have evidence that the new chunking “worked” better for that use case. If the scores stay the same or drop, the chunking is not helping (or may even be hurting) your RAG.
+
+In short, **chunking success is judged by the evaluation (Eval) of the RAG’s accuracy or relevance**, not by any intrinsic property of the chunks themselves. The right chunking strategy is the one that yields the best evaluation results for your specific task.
+how do i bake bread
+I’m sorry, but the information you provided doesn’t contain any details about baking bread, so I can’t give you a specific answer based on that source. If you’d like, I can give a general overview of how to bake bread, or you can provide a source that covers the topic.

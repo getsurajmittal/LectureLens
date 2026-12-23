@@ -6,6 +6,30 @@ from sentence_transformers import SentenceTransformer
 import torch
 import json
 
+load_dotenv()
+llm_api_key = os.getenv("GROQ_API_KEY")
+
+def ask_llm(questions,chunks,chunks_embeddings):
+    client = Groq(api_key=llm_api_key)
+    model = "openai/gpt-oss-120b"
+    with open("llm_answers.txt","w",encoding="utf-8") as file:
+        for question in questions:
+            system_prompt=retrieval(question,chunks,chunks_embeddings,k=3)
+            system_message = {
+                "role":"system",
+                "content":f"answer the question based on information only available in {system_prompt}"
+            }
+
+            user_message = {
+                "role":"user",
+                "content":question
+            }
+
+            messages = [system_message,user_message]
+
+            answer = client.chat.completions.create(model=model,messages=messages).choices[0].message.content
+            file.write(f"{question}\n{answer}\n")
+
 embedding_model = SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2")
 
 video_id="bm_0jH5ve8U"
@@ -63,14 +87,16 @@ chunks_embeddings = encoding(chunks)
 
 questions = ["what is chunking","how do we know if chunking worked?","how do i bake bread"]
 
-with open("test1.txt", "w", encoding="utf-8") as file:
-    for question in questions:
-        file.write(f"QUESTION: {question}\n")
-        for result in retrieval(question, chunks, chunks_embeddings):
-            file.write(json.dumps(result) + "\n")
-        file.write("#############\n")
+# with open("test1.txt", "w", encoding="utf-8") as file:
+#     for question in questions:
+#         file.write(f"QUESTION: {question}\n")
+#         for result in retrieval(question, chunks, chunks_embeddings):
+#             file.write(json.dumps(result) + "\n")
+#         file.write("#############\n")
 
 # with open("test.txt","w",encoding="utf-8") as file:
 #     for item in chunks:
 #         file.write(str(item))
 #         file.write("\n")
+
+ask_llm(questions,chunks,chunks_embeddings)
