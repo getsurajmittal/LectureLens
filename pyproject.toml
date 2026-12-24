@@ -1,7 +1,7 @@
 [project]
 name = "lecturelens"
 version = "0.1.0"
-description = "Add your description here"
+description = "Ask questions about a YouTube playlist and get answers linked to the exact video timestamp."
 readme = "README.md"
 authors = [
     { name = "getsurajmittal", email = "getsurajmittal@gmail.com" }
