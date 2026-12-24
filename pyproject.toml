@@ -15,6 +15,7 @@ dependencies = [
     "sentence-transformers>=6.3.0",
     "torch>=2.16.0",
     "youtube-transcript-api>=1.2.6",
+    "yt-dlp>=2026.12.12",
 ]
 
 [project.scripts]

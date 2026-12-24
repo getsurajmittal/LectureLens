@@ -21,18 +21,21 @@ load_dotenv()
 llm_client = Groq(api_key=os.getenv("GROQ_API_KEY"))
 LLM_MODEL = "openai/gpt-oss-120b"
 
-# If even the best chunk scores below this, the video almost certainly doesn't
+# If even the best chunk scores below this, the playlist almost certainly doesn't
 # cover the question, so we skip the LLM. Picked from what we've seen so far:
 # real questions score ~0.5, "how do i bake bread" scored ~0.15.
 # Rough guess: a proper test set (V4) is how to choose it well.
 MIN_SCORE = 0.3
 
-SYSTEM_PROMPT = """You answer questions about a lecture video using ONLY the transcript excerpts you are given.
+NOT_COVERED = "This isn't covered in this playlist."
+
+SYSTEM_PROMPT = f"""You answer questions about a playlist of lecture videos using ONLY the transcript excerpts you are given.
+Each excerpt starts with a number in square brackets, then the video title and timestamp.
 
 Rules:
 - Use only information stated in the excerpts. Do not add facts, examples, terms or advice from your own knowledge, even if they would be helpful.
-- After each claim, cite the timestamp of the excerpt it comes from, exactly as written, e.g. [11:41].
-- If the excerpts do not contain the answer, reply only: "This isn't covered in the video." Do not offer a general answer instead.
+- After each claim, cite the number of the excerpt it comes from, e.g. [1] or [2][3].
+- If the excerpts do not contain the answer, reply only: "{NOT_COVERED}" Do not offer a general answer instead.
 - Keep the answer short and clear."""
 
 
@@ -49,6 +52,8 @@ def retrieval(question, collection_name, k=3):
             "chunk": point.payload["text"],
             "start": point.payload["start"],
             "video_id": point.payload["video_id"],
+            # .get: points ingested before titles were added don't have one
+            "title": point.payload.get("title", "Unknown video"),
             "score": point.score,
         }
         for point in response.points
@@ -56,9 +61,11 @@ def retrieval(question, collection_name, k=3):
 
 
 def generate(question, results):
-    # Build the context ourselves: one labelled excerpt per chunk, no scores.
+    # Build the context ourselves: one numbered, labelled excerpt per chunk, no scores.
+    # Numbers instead of timestamps: with many videos, "[4:12]" alone is ambiguous.
     context = "\n\n".join(
-        f"[{format_timestamp(r['start'])}]\n{r['chunk'].strip()}" for r in results
+        f"[{n}] {r['title']} at {format_timestamp(r['start'])}\n{r['chunk'].strip()}"
+        for n, r in enumerate(results, start=1)
     )
 
     messages = [
@@ -74,15 +81,16 @@ def answer(question, collection_name):
     results = retrieval(question, collection_name, k=3)
 
     if not results or results[0]["score"] < MIN_SCORE:
-        return "This isn't covered in the video."
+        return NOT_COVERED
 
     text = generate(question, results)
 
     # Our code builds the links, not the model, so they can't be wrong.
+    # The numbers match the excerpt numbers the model cites.
     sources = "\n".join(
-        f"  [{format_timestamp(r['start'])}] {video_link(r['video_id'], r['start'])}"
-        f"  (score {r['score']:.2f})"
-        for r in results
+        f"  [{n}] {r['title']} at {format_timestamp(r['start'])}  (score {r['score']:.2f})\n"
+        f"      {video_link(r['video_id'], r['start'])}"
+        for n, r in enumerate(results, start=1)
     )
     return f"{text}\n\nSources:\n{sources}"
 
