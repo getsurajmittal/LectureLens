@@ -1,3 +1,5 @@
 .env
 test*
 llm_answers.txt
+qdrant_storage/
+__pycache__

@@ -1,17 +1,25 @@
-from groq import Groq
+"""Answer questions from the chunks stored in a Qdrant collection.
+
+Run ingest.py first to fill the collection.
+Usage: uv run python assistant.py --collection <name>
+"""
+import argparse
 import os
+import sys
+
 from dotenv import load_dotenv
-from youtube_transcript_api import YouTubeTranscriptApi
-from sentence_transformers import SentenceTransformer
-import torch
+from groq import Groq
+
+from lecturelens.common import (
+    format_timestamp,
+    get_embedding_model,
+    get_qdrant_client,
+    video_link,
+)
 
 load_dotenv()
 llm_client = Groq(api_key=os.getenv("GROQ_API_KEY"))
 LLM_MODEL = "openai/gpt-oss-120b"
-
-embedding_model = SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2")
-
-video_id = "bm_0jH5ve8U"
 
 # If even the best chunk scores below this, the video almost certainly doesn't
 # cover the question, so we skip the LLM. Picked from what we've seen so far:
@@ -28,63 +36,23 @@ Rules:
 - Keep the answer short and clear."""
 
 
-def chunking_with_overlap(transcript, size=60, overlap=10):
-    step = size - overlap  # how far each window moves forward
-    last_start = transcript[-1].start
-    chunks_list = []
-
-    window_start = 0
-    while window_start <= last_start:
-        window_end = window_start + size
-
-        # every entry whose start time falls inside this window
-        entries = [item for item in transcript
-                   if window_start <= item.start < window_end]
-
-        if entries:  # a long silent gap could leave a window empty
-            chunks_list.append({
-                "chunk": "".join(item.text for item in entries),
-                "start": entries[0].start,  # real start of the first entry, for the link
-            })
-
-        window_start += step
-
-    return chunks_list
-
-
-def encoding(chunks):
-    content = [item["chunk"] for item in chunks]
-    embeddings = embedding_model.encode(content)
-    return embeddings
-
-
-def retrieval(question, chunks, chunks_embeddings, k=3):
-    question_embedding = embedding_model.encode(question)
-    scores = embedding_model.similarity(question_embedding, chunks_embeddings)
-    top_scores, top_indices = torch.topk(scores[0], k=k)
-
-    results = []
-    for score, i in zip(top_scores, top_indices):
-        chunk = chunks[int(i)]
-        results.append({
-            "chunk": chunk["chunk"],
-            "start": chunk["start"],
-            "score": float(score),
-        })
-    return results
-
-
-def format_timestamp(seconds):
-    """701.091 -> '11:41', 3725 -> '1:02:05'"""
-    minutes, secs = divmod(int(seconds), 60)
-    hours, minutes = divmod(minutes, 60)
-    if hours:
-        return f"{hours}:{minutes:02d}:{secs:02d}"
-    return f"{minutes}:{secs:02d}"
-
-
-def video_link(seconds):
-    return f"https://www.youtube.com/watch?v={video_id}&t={int(seconds)}s"
+def retrieval(question, collection_name, k=3):
+    question_embedding = get_embedding_model().encode(question)
+    response = get_qdrant_client().query_points(
+        collection_name=collection_name,
+        query=question_embedding.tolist(),
+        limit=k,
+        with_payload=True,
+    )
+    return [
+        {
+            "chunk": point.payload["text"],
+            "start": point.payload["start"],
+            "video_id": point.payload["video_id"],
+            "score": point.score,
+        }
+        for point in response.points
+    ]
 
 
 def generate(question, results):
@@ -102,42 +70,52 @@ def generate(question, results):
     return response.choices[0].message.content
 
 
-def answer(question, chunks, chunks_embeddings):
-    results = retrieval(question, chunks, chunks_embeddings, k=3)
+def answer(question, collection_name):
+    results = retrieval(question, collection_name, k=3)
 
-    if results[0]["score"] < MIN_SCORE:
+    if not results or results[0]["score"] < MIN_SCORE:
         return "This isn't covered in the video."
 
     text = generate(question, results)
 
     # Our code builds the links, not the model, so they can't be wrong.
     sources = "\n".join(
-        f"  [{format_timestamp(r['start'])}] {video_link(r['start'])}  (score {r['score']:.2f})"
+        f"  [{format_timestamp(r['start'])}] {video_link(r['video_id'], r['start'])}"
+        f"  (score {r['score']:.2f})"
         for r in results
     )
     return f"{text}\n\nSources:\n{sources}"
 
 
-ytt_api = YouTubeTranscriptApi()
-transcript = ytt_api.fetch(video_id, languages=["en-US"])
+def main():
+    parser = argparse.ArgumentParser(description="Ask questions about an ingested collection.")
+    parser.add_argument("--collection", required=True, help="Qdrant collection to answer from")
+    args = parser.parse_args()
 
-chunks = chunking_with_overlap(transcript)
-chunks_embeddings = encoding(chunks)
+    client = get_qdrant_client()
+    if not client.collection_exists(args.collection):
+        sys.exit(f"Collection '{args.collection}' doesn't exist. Run ingest.py first.")
 
-print(f"Ready: {len(chunks)} chunks from video {video_id}. Type 'exit' to quit.")
+    get_embedding_model()  # load it now, so the first question isn't slow
+    count = client.count(args.collection).count
+    print(f"Ready: {count} chunks in '{args.collection}'. Type 'exit' to quit.")
 
-while True:
-    try:
-        question = input("\nAsk a question: ").strip()
-    except (EOFError, KeyboardInterrupt):  # Ctrl+D or Ctrl+C
-        break
+    while True:
+        try:
+            question = input("\nAsk a question: ").strip()
+        except (EOFError, KeyboardInterrupt):  # Ctrl+D or Ctrl+C
+            break
 
-    if not question:  # just pressed Enter
-        continue
-    if question.lower() in ("exit", "quit"):
-        break
+        if not question:  # just pressed Enter
+            continue
+        if question.lower() in ("exit", "quit"):
+            break
 
-    print()
-    print(answer(question, chunks, chunks_embeddings))
+        print()
+        print(answer(question, args.collection))
 
-print("\nBye!")
+    print("\nBye!")
+
+
+if __name__ == "__main__":
+    main()
